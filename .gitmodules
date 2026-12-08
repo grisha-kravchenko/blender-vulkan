@@ -1,0 +1,6 @@
+[submodule "src/dependencies/glfw"]
+	path = src/dependencies/glfw
+	url = https://github.com/glfw/glfw
+[submodule "src/dependencies/VulkanMemoryAllocator"]
+	path = src/dependencies/VulkanMemoryAllocator
+	url = https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator

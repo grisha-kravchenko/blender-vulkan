@@ -1,6 +1,9 @@
 *
 !.gitignore
+!.gitmodules
 !src
 !src/*
 !src/*/*
 !README.md
+src/dependencies/glfw/*
+src/dependencies/VulkanMemoryAllocator/*
