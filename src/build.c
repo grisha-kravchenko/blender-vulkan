@@ -1,3 +1,4 @@
+#include <string.h>
 # define MISC_BUILD
 # define MISC_IMPLEMENTATIONS
 # include "headers/misc.h"
@@ -11,6 +12,7 @@
 
 // constants
 # define GLFW_DEP_PATH "/src/dependencies/glfw"
+# define VMA_DEP_PATH "/src/dependencies/VulkanMemoryAllocator/include"
 # define ARTIFACTS_FOLDER "/tmp"
 # define GLFW_OPTIONS "-D_GLFW_WAYLAND", "-D_GLFW_X11", "-O3", "-flto", "-fdata-sections", "-ffunction-sections", "-Wl,--gc-sections", "-s"
 
@@ -31,18 +33,48 @@ void print_help() {
     exit(0);
 }
 
-int build_glfw() {
-    DIR* directory = NULL;
+int get_absolute_path(char* path) {
     char executable_dir[PATH_MAX]; // 3 kb for a path...
-    struct dirent* file;
-    struct stat st = {0};
-
-    // attempt at getting the executable's source directory to get the glfw path cleanly.
     int nbytes = readlink("/proc/self/exe", executable_dir, PATH_MAX);
     if (nbytes == -1) return 1;
     executable_dir[nbytes] = '\0';
     dirname(executable_dir);
     nbytes = strlen(executable_dir);
+
+    if (path != NULL) strcpy(path, executable_dir);
+
+    return nbytes;
+}
+
+int build_vma() {
+    char executable_dir[get_absolute_path(NULL)];
+    get_absolute_path(executable_dir);
+
+    char lib_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/vma.o"))];
+    vec_cat_string(lib_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/vma.o"));
+
+    struct stat st = {0};
+    if (stat(lib_path, &st) != -1) return 0; // if exists no need to compile
+
+    char source_path[vec_cat_string(NULL, vec_new(char*, executable_dir, VMA_DEP_PATH, "/vk_mem_alloc.h"))];
+    vec_cat_string(source_path, vec_new(char*, executable_dir, VMA_DEP_PATH, "/vk_mem_alloc.h"));
+
+    CMD cmd = cmd_new("g++", "-DVMA_IMPLEMENTATION", "-O3", "-flto", "-fdata-sections",
+        "-ffunction-sections", "-Wl,--gc-sections", "-s", "-c", source_path, "-o", lib_path);
+    cmd_run(cmd);
+    free(*cmd);
+
+    return 0;
+}
+
+int build_glfw() {
+    DIR* directory = NULL;
+    struct dirent* file;
+    struct stat st = {0};
+
+    int nbytes = get_absolute_path(NULL);
+    char executable_dir[nbytes];
+    get_absolute_path(executable_dir);
 
     char static_lib_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw.a"))];
     vec_cat_string(static_lib_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw.a"));
@@ -142,23 +174,34 @@ int main(int argc, char** argv) {
         else print_help();
     }
 
-    char** sources = vec_new(char*, "src/main.c", "src/init.c");
+    char executable_dir[get_absolute_path(NULL)];
+    get_absolute_path(executable_dir);
+
+    char** sources = vec_new(char*, "/src/main.c", "/src/init.c");
+    for (int i = 0; i < vec_count(sources); ++i) {
+        char* new_str = malloc(vec_cat_string(NULL, vec_new(char*, executable_dir, sources[i])));
+        vec_cat_string(new_str, vec_new(char*, executable_dir, sources[i]));
+        sources[i] = new_str;
+    }
     CMD cmd = ptr_to_value(NULL);
 
     int res = build_glfw();
-    if (res) {
-        perror("error building glfw");
-        return res;
-    }
+    if (res) { perror("error building glfw"); return res; }
+    res = build_vma();
+    if (res) { perror("error building vulkan memory allocator"); return res; }
 
     cmd_push(cmd, "gcc", "-Wall", "-Wextra");
     cmd_push_func(cmd, vec_count(sources), sources);
     if (flags & BUILD_RELEASE)
         cmd_push(cmd, "-O3", "-flto", "-fdata-sections", "-ffunction-sections", "-Wl,--gc-sections", "-s");
     if (flags & BUILD_DEBUGGER) cmd_push(cmd, "-ggdb");
-    // TODO: change "-L./tmp" to an absolute path (e.g. move absolute path calculation)
-    cmd_push(cmd, "-lvulkan", "-lm", "-L./tmp", "-lglfw", "-o", "target");
+
+    char artifacts_flag[vec_cat_string(NULL, vec_new(char*, "-L", executable_dir, ARTIFACTS_FOLDER))];
+    vec_cat_string(artifacts_flag, vec_new(char*, "-L", executable_dir, ARTIFACTS_FOLDER));
+
+    cmd_push(cmd, "-lvulkan", "-lm", artifacts_flag, "-lglfw", "-o", "target");
     cmd_run(cmd);
+    for (int i = 0; i < vec_count(sources); ++i) free(sources[i]);
     free(*cmd);
 
     if (flags & BUILD_RUN) cmd_run(cmd_new("./target"));
