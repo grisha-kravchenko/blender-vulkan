@@ -96,12 +96,19 @@ void* vec_ensure_alloc_func(void* vector, size_t sizeof_value);
 
 /// Concatinates a vector of strings into a single string, must be *freed* afterwards
 /// returns NULL on allocation error
+/// strings in vector must be valid null-terminated strings
 char* vec_concat_string(char** vector);
+
+/// Concatinates a vector of strings into a destination (destination content is ignored)
+/// returns amount of characters written
+/// if dest is NULL just returns characters
+/// strings in vector must be valid null-terminated strings
+int vec_cat_string(char* dest, char** vector);
 
 # ifdef MISC_IMPLEMENTATIONS
 
 void* vec_alloc(size_t sizeof_value, size_t capacity) {
-    MISC_Vector_Header* header = malloc(sizeof(MISC_Vector_Header) + sizeof_value * capacity);
+    MISC_Vector_Header* header = (MISC_Vector_Header*)malloc(sizeof(MISC_Vector_Header) + sizeof_value * capacity);
     if (header == NULL) return NULL;
     header -> count = 0;
     header -> capacity = capacity;
@@ -110,7 +117,7 @@ void* vec_alloc(size_t sizeof_value, size_t capacity) {
 
 void* vec_realloc(size_t sizeof_value, size_t new_capacity, void* vector) {
     MISC_Vector_Header* header = (MISC_Vector_Header*)vector - 1;
-    MISC_Vector_Header* new_vec_header = realloc(header, sizeof(MISC_Vector_Header) + sizeof_value * new_capacity);
+    MISC_Vector_Header* new_vec_header = (MISC_Vector_Header*)realloc(header, sizeof(MISC_Vector_Header) + sizeof_value * new_capacity);
     if (new_vec_header == NULL) return NULL;
     new_vec_header -> capacity = new_capacity;
     return new_vec_header + 1;
@@ -119,16 +126,34 @@ void* vec_realloc(size_t sizeof_value, size_t new_capacity, void* vector) {
 char* vec_concat_string(char** vector) {
     size_t buffer_length = 1; // NULL-terminator
     for (size_t i = 0; i < vec_count(vector); ++i) buffer_length += strlen(vector[i]);
-    char* string = malloc(buffer_length);
+    char* string = (char*)malloc(buffer_length);
     if (string == NULL) return NULL;
     string[0] = 0;
     for (size_t i = 0; i < vec_count(vector); ++i) strcat(string, vector[i]);
     return string;
 }
 
+int vec_cat_string(char* dest, char** vector) {
+    size_t size = 1; // NULL-terminator
+
+    if (dest == NULL) {
+        for (size_t i = 0; i < vec_count(vector); ++i)
+            size += strlen(vector[i]);
+        return size;
+    }
+
+    dest[0] = '\0';
+    for (size_t i = 0; i < vec_count(vector); ++i) {
+        size += strlen(vector[i]);
+        strcat(dest, vector[i]);
+    }
+
+    return size;
+}
+
 void* vec_ensure_alloc_func(void* vector, size_t sizeof_value) {
     MISC_Vector_Header* header = (MISC_Vector_Header*)vector - 1;
-    MISC_Vector_Header* new_header = realloc(header, header -> capacity * sizeof_value + sizeof(MISC_Vector_Header));
+    MISC_Vector_Header* new_header = (MISC_Vector_Header*)realloc(header, header -> capacity * sizeof_value + sizeof(MISC_Vector_Header));
     if (new_header == NULL) return NULL;
     return new_header + 1;
 };
@@ -252,7 +277,7 @@ int cmd_push_func(CMD cmd, size_t count, char* values[]) {
         (*cmd) -> length = 0;
     }
     if ((*cmd) -> length + count > (*cmd) -> capacity) {
-        BUILD_CMD_INNER new_cmd = realloc(*cmd, ((*cmd) -> length + count) * 2 * sizeof(char*));
+        BUILD_CMD_INNER new_cmd = realloc(*cmd, ((*cmd) -> length + count) * 2 * sizeof(char*) + sizeof(size_t) * 2);
         if (!new_cmd) return 1;
         *cmd = new_cmd;
         (*cmd) -> capacity = ((*cmd) -> length + count) * 2;
@@ -299,7 +324,10 @@ int rebuild_builder_func(char** argv, CMD cmd, char** sources, char** headers) {
             break;
         }
     }
-    if (!should_rebuild) return -1;
+    if (!should_rebuild) {
+        free(*cmd);
+        return -1;
+    }
 
     CMD new_cmd = ptr_to_value(NULL);
     int j = 0;
@@ -327,6 +355,8 @@ int rebuild_builder_func(char** argv, CMD cmd, char** sources, char** headers) {
         cmd_push(new_cmd, argv[i]);
     }
     cmd_run(new_cmd);
+    free(*new_cmd);
+    free(*cmd);
     exit(0);
 }
 
