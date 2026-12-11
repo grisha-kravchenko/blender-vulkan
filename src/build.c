@@ -35,6 +35,7 @@ int build_glfw() {
     DIR* directory = NULL;
     char executable_dir[PATH_MAX]; // 3 kb for a path...
     struct dirent* file;
+    struct stat st = {0};
 
     // attempt at getting the executable's source directory to get the glfw path cleanly.
     int nbytes = readlink("/proc/self/exe", executable_dir, PATH_MAX);
@@ -42,6 +43,11 @@ int build_glfw() {
     executable_dir[nbytes] = '\0';
     dirname(executable_dir);
     nbytes = strlen(executable_dir);
+
+    char static_lib_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw.a"))];
+    vec_cat_string(static_lib_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw.a"));
+
+    if (stat(static_lib_path, &st) != -1) return 0; // if exists no need to compile
 
     char absolute_glfw_path[nbytes + sizeof(GLFW_DEP_PATH) + 13];
     char absolute_artifacts_folder[nbytes + sizeof(ARTIFACTS_FOLDER)];
@@ -51,14 +57,12 @@ int build_glfw() {
     vec_cat_string(absolute_artifacts_folder, vec_new(char*, executable_dir, ARTIFACTS_FOLDER));
     vec_cat_string(absolute_artifacts_glfw_folder, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw"));
 
-    struct stat st = {0};
     if (stat(absolute_artifacts_folder, &st) == -1)
         if (mkdir(absolute_artifacts_folder, 0700) != 0) return 1;
     if (stat(absolute_artifacts_glfw_folder, &st) == -1)
         if (mkdir(absolute_artifacts_glfw_folder, 0700) != 0) return 1;
 
     CMD cmd = ptr_to_value(NULL);
-
 
     if ((directory = opendir(absolute_glfw_path)) == NULL) return 1;
     while ((file = readdir(directory))) {
@@ -90,6 +94,8 @@ int build_glfw() {
 
     vec_cat_string(absolute_glfw_path, vec_new(char*, executable_dir, GLFW_DEP_PATH, "/src"));
 
+    char** objects = NULL;
+
     if ((directory = opendir(absolute_glfw_path)) == NULL) return 1;
     while ((file = readdir(directory))) {
         if (!strcmp(file->d_name, ".")) continue;
@@ -106,8 +112,18 @@ int build_glfw() {
 
         cmd_push(cmd, "gcc", GLFW_OPTIONS, xdg_header_flag, "-c", obj_src, "-o", obj_dest);
         if (cmd_run(cmd) != 0) { errno = 5; return 1; }
+
+        vec_push(objects, malloc(strlen(obj_dest) + 1));
+        strcpy(objects[vec_count(objects) - 1], obj_dest);
     }
     closedir(directory);
+
+    cmd_push(cmd, "ar", "rcs", static_lib_path);
+    cmd_push_func(cmd, vec_count(objects), objects);
+    cmd_run(cmd);
+
+    for (int i = 0; i < vec_count(objects); ++i) free(objects[i]);
+    vec_destroy(objects);
 
     free(*cmd); // magic library fs
     return 0;
@@ -140,8 +156,8 @@ int main(int argc, char** argv) {
     if (flags & BUILD_RELEASE)
         cmd_push(cmd, "-O3", "-flto", "-fdata-sections", "-ffunction-sections", "-Wl,--gc-sections", "-s");
     if (flags & BUILD_DEBUGGER) cmd_push(cmd, "-ggdb");
-    cmd_push(cmd, "-lvulkan", "-lm", "-o", "target");
-    // TODO: link with glfw
+    // TODO: change "-L./tmp" to an absolute path (e.g. move absolute path calculation)
+    cmd_push(cmd, "-lvulkan", "-lm", "-L./tmp", "-lglfw", "-o", "target");
     cmd_run(cmd);
     free(*cmd);
 
