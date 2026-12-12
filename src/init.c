@@ -4,13 +4,15 @@
 # include <GLFW/glfw3.h>
 # include <vulkan/vulkan_core.h>
 # include <vulkan/vulkan_wayland.h>
-// # include "headers/thirdparty/vk_mem_alloc.h"
+# include <vk_mem_alloc.h>
 
 # include "headers/header.h"
 
 # define MISC_VECTOR
 # include "headers/misc.h"
 
+
+# ifdef DEBUG
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback (
     VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     VkDebugUtilsMessageTypeFlagsEXT type,
@@ -24,7 +26,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback (
         severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT ? "WARN" :
         severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "ERROR" :
         "UNKNOWN";
-    fprintf(stderr, "[Validation Layer | %s]: %s\n\n", severity_string, data->pMessage);
+    fprintf(stderr, "[Validation Layer | %s] %s\n\n", severity_string, data->pMessage);
     return VK_FALSE;
 }
 
@@ -53,10 +55,11 @@ void setup_debugger(Program* program) {
 
     VkDebugUtilsMessengerEXT messenger = {0};
     chk(vkCreateDebugUtilsMessengerEXT(program->instance, &create_info, NULL, &messenger));
-#ifdef DEBUG
     program->debug_messenger = messenger;
-#endif
+
+    printf("[INFO] Attached debugger\n");
 }
+# endif
 
 void initialise(Program* program) {
     VkInstance instance = {0};
@@ -144,16 +147,18 @@ void initialise(Program* program) {
 
     program->physical_device = devices[selected_device];
 
+# ifdef DEBUG
     VkPhysicalDeviceProperties propeties = {0};
     vkGetPhysicalDeviceProperties(program->physical_device, &propeties);
 
-    printf("[INFO]: Selected device: [%s] %s \n",
+    printf("[INFO] Selected device: [%s] %s \n",
         propeties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? "Discrete GPU" :
         propeties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? "Integrated GPU" :
         propeties.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? "Virtual GPU" :
         propeties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? "CPU" : "UNKNOWN",
          propeties.deviceName
     );
+# endif
 
     u32 queue_family_count = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(program->physical_device, &queue_family_count, NULL);
@@ -213,22 +218,22 @@ void initialise(Program* program) {
     vkGetDeviceQueue(program->device, queue_family, 0, &program->queue);
     assert(program->queue);
 
-    // VmaVulkanFunctions vk_functions = {
-    //     .vkGetInstanceProcAddr = vkGetInstanceProcAddr,
-    //     .vkGetDeviceProcAddr = vkGetDeviceProcAddr,
-    //     .vkCreateBuffer = vkCreateBuffer,
-    //     .vkCreateImage = vkCreateImage,
-    // };
+    VmaVulkanFunctions vk_functions = {
+        .vkGetInstanceProcAddr = vkGetInstanceProcAddr,
+        .vkGetDeviceProcAddr = vkGetDeviceProcAddr,
+        .vkCreateBuffer = vkCreateBuffer,
+        .vkCreateImage = vkCreateImage,
+    };
 
-    // VmaAllocatorCreateInfo allocator_create_info = {
-    //     .physicalDevice = program->physical_device,
-    //     .device = program->device,
-    //     .instance = program->instance,
-    //     .pVulkanFunctions = &vk_functions,
-    //     .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
-    // };
+    VmaAllocatorCreateInfo allocator_create_info = {
+        .physicalDevice = program->physical_device,
+        .device = program->device,
+        .instance = program->instance,
+        .pVulkanFunctions = &vk_functions,
+        .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
+    };
 
-    // vmaCreateAllocator(&allocator_create_info, &program->allocator);
+    vmaCreateAllocator(&allocator_create_info, &program->allocator);
 
     VkSemaphoreCreateInfo sem_create_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
@@ -256,6 +261,26 @@ void initialise(Program* program) {
     VkFenceCreateInfo fence_info = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, VK_FENCE_CREATE_SIGNALED_BIT };
 
     vkCreateFence(program->device, &fence_info, NULL, &program->frame_fence);
+}
+
+void destroy_program(Program* program) {
+    vkDeviceWaitIdle(program->device);
+
+    vkDestroySemaphore(program->device, program->image_aviable, NULL);
+    vkDestroyFence(program->device, program->frame_fence, NULL);
+    vkFreeCommandBuffers(program->device, program->cmd_pool, 1, &program->cmd_buffer);
+    vkDestroyCommandPool(program->device, program->cmd_pool, NULL);
+    vkDestroyDevice(program->device, NULL);
+    vmaDestroyAllocator(program->allocator);
+
+#ifdef DEBUG
+    PFN_vkDestroyDebugUtilsMessengerEXT vkDestroyDebugUtilsMessengerEXT =
+        (PFN_vkDestroyDebugUtilsMessengerEXT)
+        vkGetInstanceProcAddr(program->instance, "vkDestroyDebugUtilsMessengerEXT");
+    vkDestroyDebugUtilsMessengerEXT(program->instance, program->debug_messenger, NULL);
+#endif
+
+    vkDestroyInstance(program->instance, NULL);
 }
 
 

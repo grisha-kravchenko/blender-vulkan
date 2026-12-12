@@ -1,4 +1,3 @@
-#include <string.h>
 # define MISC_BUILD
 # define MISC_IMPLEMENTATIONS
 # include "headers/misc.h"
@@ -14,7 +13,7 @@
 # define GLFW_DEP_PATH "/src/dependencies/glfw"
 # define VMA_DEP_PATH "/src/dependencies/VulkanMemoryAllocator/include"
 # define ARTIFACTS_FOLDER "/tmp"
-# define GLFW_OPTIONS "-D_GLFW_WAYLAND", "-D_GLFW_X11", "-O3", "-flto", "-fdata-sections", "-ffunction-sections", "-Wl,--gc-sections", "-s"
+# define GLFW_OPTIONS "-D_GLFW_WAYLAND", "-D_GLFW_X11", "-O3", "-fdata-sections", "-ffunction-sections", "-Wl,--gc-sections", "-s", "-lm"
 
 enum BuildFlags {
     BUILD_RUN      = 1,
@@ -50,18 +49,19 @@ int build_vma() {
     char executable_dir[get_absolute_path(NULL)];
     get_absolute_path(executable_dir);
 
-    char lib_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/vma.o"))];
-    vec_cat_string(lib_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/vma.o"));
+    char obj_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/vma.o"))];
+    vec_cat_string(obj_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/vma.o"));
 
     struct stat st = {0};
-    if (stat(lib_path, &st) != -1) return 0; // if exists no need to compile
+    if (stat(obj_path, &st) != -1) return 0; // if exists no need to compile
 
     char source_path[vec_cat_string(NULL, vec_new(char*, executable_dir, VMA_DEP_PATH, "/vk_mem_alloc.h"))];
     vec_cat_string(source_path, vec_new(char*, executable_dir, VMA_DEP_PATH, "/vk_mem_alloc.h"));
 
-    CMD cmd = cmd_new("g++", "-DVMA_IMPLEMENTATION", "-O3", "-flto", "-fdata-sections",
-        "-ffunction-sections", "-Wl,--gc-sections", "-s", "-c", source_path, "-o", lib_path);
+    CMD cmd = cmd_new("g++", "-x", "c++", "-std=c++17", "-DVMA_IMPLEMENTATION", "-O3", "-fdata-sections",
+        "-ffunction-sections", "-c", source_path, "-o", obj_path);
     cmd_run(cmd);
+
     free(*cmd);
 
     return 0;
@@ -76,8 +76,8 @@ int build_glfw() {
     char executable_dir[nbytes];
     get_absolute_path(executable_dir);
 
-    char static_lib_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw.a"))];
-    vec_cat_string(static_lib_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/glfw.a"));
+    char static_lib_path[vec_cat_string(NULL, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/libglfw.a"))];
+    vec_cat_string(static_lib_path, vec_new(char*, executable_dir, ARTIFACTS_FOLDER, "/libglfw.a"));
 
     if (stat(static_lib_path, &st) != -1) return 0; // if exists no need to compile
 
@@ -150,7 +150,7 @@ int build_glfw() {
     }
     closedir(directory);
 
-    cmd_push(cmd, "ar", "rcs", static_lib_path);
+    cmd_push(cmd, "gcc-ar", "rcs", static_lib_path);
     cmd_push_func(cmd, vec_count(objects), objects);
     cmd_run(cmd);
 
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
     char executable_dir[get_absolute_path(NULL)];
     get_absolute_path(executable_dir);
 
-    char** sources = vec_new(char*, "/src/main.c", "/src/init.c");
+    char** sources = vec_new(char*, "/src/main.c", "/src/init.c", "/tmp/vma.o");
     for (int i = 0; i < vec_count(sources); ++i) {
         char* new_str = malloc(vec_cat_string(NULL, vec_new(char*, executable_dir, sources[i])));
         vec_cat_string(new_str, vec_new(char*, executable_dir, sources[i]));
@@ -194,13 +194,20 @@ int main(int argc, char** argv) {
     cmd_push_func(cmd, vec_count(sources), sources);
     if (flags & BUILD_RELEASE)
         cmd_push(cmd, "-O3", "-flto", "-fdata-sections", "-ffunction-sections", "-Wl,--gc-sections", "-s");
+    else cmd_push(cmd, "-DDEBUG", "-g");
     if (flags & BUILD_DEBUGGER) cmd_push(cmd, "-ggdb");
 
     char artifacts_flag[vec_cat_string(NULL, vec_new(char*, "-L", executable_dir, ARTIFACTS_FOLDER))];
     vec_cat_string(artifacts_flag, vec_new(char*, "-L", executable_dir, ARTIFACTS_FOLDER));
+    char glfw_headers[vec_cat_string(NULL, vec_new(char*, "-I", executable_dir, "/src/dependencies/glfw/include/GLFW"))];
+    vec_cat_string(glfw_headers, vec_new(char*, "-I", executable_dir, "/src/dependencies/glfw/include/GLFW"));
+    char vma_headers[vec_cat_string(NULL, vec_new(char*, "-I", executable_dir, "/src/dependencies/VulkanMemoryAllocator/include"))];
+    vec_cat_string(vma_headers, vec_new(char*, "-I", executable_dir, "/src/dependencies/VulkanMemoryAllocator/include"));
 
-    cmd_push(cmd, "-lvulkan", "-lm", artifacts_flag, "-lglfw", "-o", "target");
+    cmd_push(cmd, "-Wl,-Bstatic", artifacts_flag, vma_headers, glfw_headers, "-lglfw", "-Wl,-Bdynamic", "-lm", "-lvulkan", "-lstdc++", "-o", "target");
+    printf("----------------------------------------\n");
     cmd_run(cmd);
+    printf("----------------------------------------\n");
     for (int i = 0; i < vec_count(sources); ++i) free(sources[i]);
     free(*cmd);
 

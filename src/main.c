@@ -7,6 +7,9 @@
 # include "headers/header.h"
 
 int main() {
+    Program program = {0};
+    initialise(&program);
+    destroy_program(&program);
     return 0;
 }
 

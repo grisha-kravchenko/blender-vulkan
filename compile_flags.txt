@@ -1,0 +1,7 @@
+-Isrc/dependencies/glfw/include/GLFW
+-Isrc/dependencies/VulkanMemoryAllocator/include
+-DDEBUG
+-DMISC_VECTOR
+-DMISC_SYSTEM
+-DMISC_BUILD
+-DMISC_IMPLEMENTATIONS

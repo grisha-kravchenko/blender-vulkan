@@ -1,6 +1,7 @@
 *
 !.gitignore
 !.gitmodules
+!compile_flags.txt
 !src
 !src/*
 !src/*/*

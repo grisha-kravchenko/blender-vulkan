@@ -6,13 +6,13 @@
 # define P_MAIN_HEADER 1
 
 # include <vulkan/vulkan_core.h>
-# include <GLFW/glfw3.h>
+# include <glfw3.h>
 # include <stdlib.h>
 
 # define MISC_VECTOR
 # include "misc.h"
 
-// #include "thirdparty/vk_mem_alloc.h"
+# include <vk_mem_alloc.h>
 
 // rust types
 typedef uint32_t u32;
@@ -28,7 +28,7 @@ typedef struct {
     GLFWwindow*      window;
     VkImage*         images;
     VkSemaphore*     submit_semaphores;
-    // VmaAllocator     allocator;
+    VmaAllocator     allocator;
     u32              queue_family_index;
     VkInstance       instance;
     VkPhysicalDevice physical_device;
@@ -47,6 +47,7 @@ typedef struct {
 
 // FUNCTIONS
 void initialise(Program* program);
+void destroy_program(Program* program);
 
 void chk_raw(VkResult result, char* file, u32 line);
 # define chk(result) chk_raw(result, __FILE__, __LINE__)
